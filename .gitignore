@@ -17,3 +17,8 @@ android/local.properties
 android/keystore.properties
 *.jks
 *.keystore
+
+.env
+.env.*
+!.env.example
+data/

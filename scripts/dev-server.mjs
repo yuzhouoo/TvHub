@@ -1,114 +1,39 @@
 import http from 'node:http'
 import { readFile } from 'node:fs/promises'
-import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
+import { initSources, admin, subscription } from './source-admin.mjs'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const publicDir = path.join(root, 'public')
-const port = Number(process.env.PORT || 8787)
-
-const memoryCache = new Map()
-
-globalThis.caches = {
-  default: {
-    async match(key) {
-      const entry = memoryCache.get(String(key))
-      if (!entry) return undefined
-      if (entry.expiresAt < Date.now()) {
-        memoryCache.delete(String(key))
-        return undefined
-      }
-      return new Response(entry.body.slice(0), { headers: entry.headers })
-    },
-    async put(key, response) {
-      const body = await response.clone().arrayBuffer()
-      memoryCache.set(String(key), {
-        body,
-        headers: Object.fromEntries(response.headers),
-        expiresAt: Date.now() + 10 * 60 * 1000
-      })
-    },
-    async delete(key) {
-      return memoryCache.delete(String(key))
-    }
-  }
-}
-
-const { default: worker } = await import('../src/index.js')
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.woff2': 'font/woff2'
-}
-
-const assets = {
-  async fetch(request) {
-    const url = new URL(request.url)
-    let pathname = '/'
-    try {
-      pathname = decodeURIComponent(url.pathname)
-    } catch {
-      pathname = url.pathname
-    }
-    if (pathname === '/') pathname = '/index.html'
-    const filePath = path.join(publicDir, path.normalize(pathname))
-
-    if (!filePath.startsWith(publicDir)) {
-      return new Response('Forbidden', { status: 403 })
-    }
-
-    try {
-      const data = await readFile(filePath)
-      return new Response(data, {
-        headers: {
-          'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream',
-          'Cache-Control': 'no-store'
-        }
-      })
-    } catch {
-      const data = await readFile(path.join(publicDir, 'index.html'))
-      return new Response(data, {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store'
-        }
-      })
-    }
-  }
-}
-
-const server = http.createServer(async (req, res) => {
-  const url = `http://127.0.0.1:${port}${req.url}`
-
-  try {
-    const request = new Request(url, {
-      method: req.method,
-      headers: req.headers
-    })
-    const response = await worker.fetch(request, { ...process.env, ASSETS: assets }, { waitUntil: promise => promise.catch(() => {}) })
-    const body = Buffer.from(await response.arrayBuffer())
-    const headers = Object.fromEntries(response.headers)
-    res.writeHead(response.status, headers)
-    res.end(body)
-  } catch (error) {
-    console.error(error)
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
-    res.end('本地开发服务器出错：' + error.message)
-  }
+await initSources()
+const port=Number(process.env.PORT||8787)
+const host=process.env.HOST||'0.0.0.0'
+const page=await readFile(fileURLToPath(new URL('../public/admin.html',import.meta.url)))
+const script=await readFile(fileURLToPath(new URL('../public/admin.js',import.meta.url)))
+const css=await readFile(fileURLToPath(new URL('../public/admin.css',import.meta.url)))
+const common={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}
+const server=http.createServer(async(req,res)=>{
+  const controller=new AbortController()
+  res.on('close',()=>{if(!res.writableFinished)controller.abort()})
+  try{
+    const url=new URL(req.url,'http://localhost')
+    const options={method:req.method,headers:req.headers,signal:controller.signal}
+    if(!['GET','HEAD'].includes(req.method)){options.body=Readable.toWeb(req);options.duplex='half'}
+    const request=new Request(url,options)
+    let response
+    if(url.pathname==='/health')response=Response.json({ok:true})
+    else if(url.pathname==='/api/tvbox/config')response=subscription(request,url)
+    else if(url.pathname.startsWith('/api/admin/'))response=await admin(request,url)
+    else if(['GET','HEAD'].includes(req.method)&&['/','/admin','/admin/'].includes(url.pathname))response=new Response(page,{headers:{...common,'Content-Type':'text/html; charset=utf-8'}})
+    else if(url.pathname==='/admin.js')response=new Response(script,{headers:{...common,'Content-Type':'text/javascript; charset=utf-8'}})
+    else if(url.pathname==='/admin.css')response=new Response(css,{headers:{...common,'Content-Type':'text/css; charset=utf-8'}})
+    else response=new Response('Not found',{status:404})
+    res.writeHead(response.status,Object.fromEntries(response.headers))
+    if(req.method==='HEAD'||!response.body)res.end()
+    else await pipeline(Readable.fromWeb(response.body),res)
+  }catch(e){if(!res.headersSent){res.writeHead(500);res.end('Server error')}else res.destroy();if(!controller.signal.aborted)console.error(e.message)}
 })
-
-server.listen(port, () => {
-  console.log(`TvHub 本地开发：http://127.0.0.1:${port}`)
-})
+server.requestTimeout=30000
+server.headersTimeout=10000
+server.listen(port,host,()=>console.log('TvHub source manager listening on '+host+':'+port))
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{server.close(()=>process.exit(0));setTimeout(()=>process.exit(1),10000).unref()})
