@@ -1,5 +1,10 @@
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import path from 'node:path'
+import http from 'node:http'
+import https from 'node:https'
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+import { performance } from 'node:perf_hooks'
 import { timingSafeEqual, randomUUID } from 'node:crypto'
 import { SOURCES } from '../src/sources.js'
 
@@ -50,6 +55,19 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control
 export async function admin(req,url){
   if(!process.env.ADMIN_PASSWORD)return json({error:'请设置 ADMIN_PASSWORD'},503)
   if(!authorized(req.headers.get('x-admin-password'),process.env.ADMIN_PASSWORD))return json({error:'管理密码错误'},401)
+  if(url.pathname==='/api/admin/latency'){
+    if(req.method!=='POST')return json({error:'Method not allowed'},405)
+    if(!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'需要 JSON'},415)
+    try{
+      const reader=req.body?.getReader()
+      if(!reader)throw Error('缺少请求体')
+      let size=0;const chunks=[]
+      while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();return json({error:'请求过大'},413)}chunks.push(Buffer.from(value))}
+      const {url:target}=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      if(typeof target!=='string'||target.length>800)throw Error('地址无效')
+      return json(await measureLatency(target,req.signal))
+    }catch(e){return json({error:e.message},400)}
+  }
   if(url.pathname!=='/api/admin/sources')return json({error:'Not found'},404)
   if(req.method==='GET')return json({sources:rows,defaults:defaults()})
   if(req.method!=='PUT')return json({error:'Method not allowed'},405)
@@ -69,4 +87,48 @@ export function subscription(req,url){
   if(!authorized(url.searchParams.get('pwd')||url.searchParams.get('password'),process.env.TVBOX_PASSWORD))return json({error:'订阅密码错误'},401)
   if(req.method!=='GET')return json({error:'Method not allowed'},405)
   return json({sites:rows.filter(s=>s.enabled).map(s=>({key:s.id,name:s.name,api:s.url,type:1,searchable:1,quickSearch:1,ext:''})),parses:[],lives:[],flags:[]})
+}
+
+ // Only public IPv4 destinations are tested. DNS is resolved once and pinned
+ // to the socket, and redirects are never followed, to prevent LAN probing.
+export function publicIPv4(address){
+  if(isIP(address)!==4)return false
+  const [a,b,c]=address.split('.').map(Number)
+  return !(a===0||a===10||a===127||a>=224||
+    (a===100&&b>=64&&b<=127)||(a===169&&b===254)||
+    (a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0||
+    (b===88&&c===99)))||(a===198&&(b===18||b===19||b===51))||
+    (a===203&&b===0&&c===113))
+}
+let activeTests=0
+export async function measureLatency(target,signal){
+  const u=new URL(target)
+  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.hash)throw Error('只支持公网 HTTP(S) 地址')
+  if(activeTests>=8)return {ok:false,error:'测速繁忙，请重试'}
+  activeTests++
+  const started=performance.now()
+  const timeout=AbortSignal.timeout(8000)
+  const abort=signal?AbortSignal.any([signal,timeout]):timeout
+  try{
+    const addresses=await new Promise((resolve,reject)=>{
+      const cancel=()=>reject(Error('测速超时或已取消'))
+      if(abort.aborted)return cancel()
+      abort.addEventListener('abort',cancel,{once:true})
+      lookup(u.hostname,{family:4,all:true}).then(resolve,reject).finally(()=>abort.removeEventListener('abort',cancel))
+    })
+    if(!addresses.length||addresses.some(a=>!publicIPv4(a.address)))return {ok:false,error:'禁止测试内网或保留地址'}
+    const address=addresses[0].address
+    if(!u.searchParams.has('ac'))u.searchParams.set('ac','list')
+    return await new Promise(resolve=>{
+      const client=u.protocol==='https:'?https:http
+      const request=client.get(u,{signal:abort,agent:false,family:4,autoSelectFamily:false,lookup:(_host,options,cb)=>options.all?cb(null,[{address,family:4}]):cb(null,address,4),headers:{Accept:'application/json, */*','User-Agent':'TvHub-Latency/1.0'}},response=>{
+        const ms=Math.round(performance.now()-started)
+        const code=response.statusCode
+        response.destroy()
+        resolve({ok:code>=200&&code<300,ms,status:code,...(code>=200&&code<300?{}:{error:'HTTP '+code})})
+      })
+      request.on('error',()=>resolve({ok:false,error:abort.aborted?'测速超时或已取消':'连接失败'}))
+    })
+  }catch(e){return {ok:false,error:abort.aborted?'测速超时或已取消':'DNS 解析失败'}}
+  finally{activeTests--}
 }
