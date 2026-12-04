@@ -1,0 +1,40 @@
+name: Docker
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: tvhub:test
+      - name: Smoke test
+        run: |
+          docker run -d --name tvhub -p 8787:8787 -e ADMIN_PASSWORD=test-admin -e TVBOX_PASSWORD=test-sub tvhub:test
+          curl --retry 10 --retry-connrefused --fail http://localhost:8787/health
+          curl --fail 'http://localhost:8787/api/tvbox/config?pwd=test-sub'
+          curl --fail -H 'X-Admin-Password: test-admin' http://localhost:8787/api/admin/sources
+          docker rm -f tvhub
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/yuzhouoo/tvhub:latest

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "TvHub · 全网影视聚合搜索：多源并发、渐进渲染、浏览器真实试播、自动换源与续播",
+  "description": "TvHub Docker 片源管理与 TVBox 订阅服务",
   "license": "MIT",
   "homepage": "https://github.com/wu529778790/TvHub",
   "repository": {
@@ -14,30 +14,25 @@
     "url": "https://github.com/wu529778790/TvHub/issues"
   },
   "keywords": [
-    "cloudflare-workers",
-    "serverless",
     "maccms",
     "tvbox",
-    "hls",
-    "video-search",
-    "aggregator"
+    "docker"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "build": "npm run check",
-    "dev": "wrangler dev",
+    "dev": "node scripts/dev-server.mjs",
     "dev:node": "node scripts/dev-server.mjs",
-    "deploy": "wrangler deploy",
     "test": "node --test tests/*.test.mjs",
     "smoke": "node scripts/smoke.mjs",
     "shots": "node scripts/screenshots.mjs",
     "icons": "node scripts/gen-icons.mjs",
-    "check": "node --check src/index.js && node --check public/app.js"
+    "check": "node --check src/index.js && node --check public/app.js",
+    "start": "node scripts/dev-server.mjs"
   },
   "devDependencies": {
-    "playwright-core": "^1.65.2",
-    "wrangler": "^4.0.0"
+    "playwright-core": "^1.65.2"
   }
 }

@@ -1,0 +1,25 @@
+services:
+  tvhub:
+    build: .
+    image: tvhub:latest
+    container_name: tvhub
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8787:8787"
+    environment:
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD}"
+      TVBOX_PASSWORD: "${TVBOX_PASSWORD:?set TVBOX_PASSWORD}"
+      TZ: Asia/Shanghai
+    volumes:
+      - tvhub-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  tvhub-data:
