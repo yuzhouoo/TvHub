@@ -12,13 +12,54 @@ const dir=process.env.DATA_DIR || './data'
 const file=path.join(dir,'sources.json')
 const defaults=()=>SOURCES.map(({id,name,url,enabled})=>({id,name,url,enabled}))
 let rows
+const danmakuFile=path.join(dir,'danmaku.json')
+let danmaku={enabled:false,internal:'',external:''}
 let queue=Promise.resolve()
 export async function initSources(){
   await mkdir(dir,{recursive:true})
   try {rows=validate(JSON.parse(await readFile(file,'utf8')))}
   catch(e){if(e.code!=='ENOENT')throw e;rows=defaults()}
+  try{danmaku=validateDanmaku(JSON.parse(await readFile(danmakuFile,'utf8')))}catch(e){if(e.code!=='ENOENT')throw e}
 }
 export const getSources=()=>rows
+export function validateDanmaku(input){
+  if(!input||typeof input.enabled!=='boolean')throw Error('弹幕启用状态无效')
+  function endpoint(value){
+    if(typeof value!=='string'||value.length>2048)throw Error('弹幕地址无效')
+    value=value.trim()
+    if(!value)return ''
+    const u=new URL(value)
+    if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.hash)throw Error('弹幕地址必须为 HTTP(S)，不可包含账号信息或片段')
+    return value
+  }
+  const internal=endpoint(input.internal),external=endpoint(input.external)
+  if(input.enabled&&!internal&&!external)throw Error('启用弹幕时至少填写一个接口')
+  return {enabled:input.enabled,internal,external}
+}
+export function selectDanmaku(config,profile){
+  if(!config.enabled)return ''
+  if(profile==='external')return config.external||''
+  return config.internal||''
+}
+async function saveDanmaku(input){
+  const next=validateDanmaku(input)
+  const task=queue.then(async()=>{
+    const tmp=danmakuFile+'.'+randomUUID()
+    await writeFile(tmp,JSON.stringify(next,null,2),{mode:0o600})
+    await rename(tmp,danmakuFile)
+    danmaku=next
+  })
+  queue=task.catch(()=>{})
+  await task
+}
+async function readSmallJson(req){
+  if(!req.headers.get('content-type')?.startsWith('application/json'))throw Error('需要 JSON')
+  const reader=req.body?.getReader()
+  if(!reader)throw Error('缺少请求体')
+  let size=0;const chunks=[]
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16384){await reader.cancel();throw Error('请求过大')}chunks.push(Buffer.from(value))}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
 export function validate(input){
   if(!Array.isArray(input)||input.length>500)throw Error('片源列表无效或超过500条')
   const ids=new Set(),urls=new Set()
@@ -55,6 +96,12 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control
 export async function admin(req,url){
   if(!process.env.ADMIN_PASSWORD)return json({error:'请设置 ADMIN_PASSWORD'},503)
   if(!authorized(req.headers.get('x-admin-password'),process.env.ADMIN_PASSWORD))return json({error:'管理密码错误'},401)
+  if(url.pathname==='/api/admin/danmaku'){
+    if(req.method==='GET')return json(danmaku)
+    if(req.method!=='PUT')return json({error:'Method not allowed'},405)
+    try{await saveDanmaku(await readSmallJson(req));return json(danmaku)}
+    catch(e){return json({error:e.message},400)}
+  }
   if(url.pathname==='/api/admin/latency'){
     if(req.method!=='POST')return json({error:'Method not allowed'},405)
     if(!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'需要 JSON'},415)
@@ -86,7 +133,10 @@ export function subscription(req,url){
   if(!process.env.TVBOX_PASSWORD)return json({error:'未配置 TVBOX_PASSWORD'},403)
   if(!authorized(url.searchParams.get('pwd')||url.searchParams.get('password'),process.env.TVBOX_PASSWORD))return json({error:'订阅密码错误'},401)
   if(req.method!=='GET')return json({error:'Method not allowed'},405)
-  return json({sites:rows.filter(s=>s.enabled).map(s=>({key:s.id,name:s.name,api:s.url,type:1,searchable:1,quickSearch:1,ext:''})),parses:[],lives:[],flags:[]})
+  const profile=url.searchParams.get('profile')||'internal'
+  if(!['internal','external'].includes(profile))return json({error:'订阅类型无效'},400)
+  const endpoint=selectDanmaku(danmaku,profile)
+  return json({...(endpoint?{danmaku:endpoint}:{}),sites:rows.filter(s=>s.enabled).map(s=>({key:s.id,name:s.name,api:s.url,type:1,searchable:1,quickSearch:1,ext:''})),parses:[],lives:[],flags:[]})
 }
 
  // Only public IPv4 destinations are tested. DNS is resolved once and pinned
