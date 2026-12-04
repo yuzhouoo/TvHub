@@ -80,7 +80,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (BuildConfig.IS_TV) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val root = FrameLayout(this)
         root.setBackgroundColor(BG)
@@ -102,7 +102,7 @@ class MainActivity : Activity() {
             useWideViewPort = true
             loadWithOverviewMode = true
             // 网页靠这个 UA 标记识别电视壳（无 ?tv=1 参数时也能进电视模式）
-            userAgentString = "$userAgentString TvHubTV/1.0"
+            userAgentString = "$userAgentString " + if (BuildConfig.IS_TV) "TvHubTV/1.0" else "TvHubMobile/1.0"
         }
         CookieManager.getInstance().setAcceptCookie(true)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -128,7 +128,7 @@ class MainActivity : Activity() {
                 pageLoaded = true
                 mainHandler.removeCallbacks(loadWatchdog)
                 // UA 之外的第二重保险：页面脚本早期就能读到电视标记
-                view.evaluateJavascript("window.__TVHUB_TV__=true", null)
+                if (BuildConfig.IS_TV) view.evaluateJavascript("window.__TVHUB_TV__=true", null)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -148,7 +148,7 @@ class MainActivity : Activity() {
         // loadUrl 之后 onPageStarted 可能迟迟不来（DNS 或 TCP 卡住），看门狗从这一刻就开始盯
         startWatchdog()
         Log.i(TAG, "loadUrl ${BuildConfig.TVHUB_URL}")
-        webView.loadUrl(BuildConfig.TVHUB_URL)
+        webView.loadUrl(startUrl())
 
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!errorPanel.isShown) webView.requestFocus()
-        if (!updateChecked) {
+        if (BuildConfig.IS_TV && !updateChecked) {
             updateChecked = true
             checkUpdate()
         }
@@ -188,7 +188,9 @@ class MainActivity : Activity() {
             return
         }
         webView.evaluateJavascript(BACK_SCRIPT) { result ->
-            if (result != "true") finish()
+            if (result != "true") {
+                if (!BuildConfig.IS_TV && webView.canGoBack()) webView.goBack() else finish()
+            }
         }
     }
 
@@ -250,13 +252,16 @@ class MainActivity : Activity() {
         mainHandler.postDelayed(loadWatchdog, LOAD_TIMEOUT_MS)
     }
 
+    private fun startUrl(): String = if (BuildConfig.IS_TV) BuildConfig.TVHUB_URL else
+        Uri.parse(BuildConfig.TVHUB_URL).buildUpon().clearQuery().appendQueryParameter("tv", "0").build().toString()
+
     private fun reload() {
         errorPanel.visibility = View.GONE
         pageLoaded = false
         webView.requestFocus()
         startWatchdog()
         Log.i(TAG, "loadUrl ${BuildConfig.TVHUB_URL}")
-        webView.loadUrl(BuildConfig.TVHUB_URL)
+        webView.loadUrl(startUrl())
     }
 
     /** 更新检查只认站点同源接口，换域名时跟着 BuildConfig.TVHUB_URL 走。 */

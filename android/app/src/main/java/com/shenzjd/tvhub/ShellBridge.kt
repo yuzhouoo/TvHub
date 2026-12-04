@@ -22,7 +22,7 @@ class ShellBridge(private val activity: MainActivity, private val webView: WebVi
         put("platform", "android")
         put("sdk", Build.VERSION.SDK_INT)
         put("player", "exo")
-        put("tv", true)
+        put("tv", BuildConfig.IS_TV)
     }.toString()
 
     /** payload: {url, title, startTime, referer, userAgent}；解析失败直接忽略。 */
