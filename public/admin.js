@@ -23,7 +23,43 @@ function render(){
  })
 }
 function move(i,d){if(i+d<0||i+d>=rows.length)return;[rows[i],rows[i+d]]=[rows[i+d],rows[i]];render()}
-$('connect').onclick=async()=>{try{password=$('password').value;const r=await request();rows=r.sources;defaults=r.defaults;$('password').value='';$('login').hidden=true;$('manager').hidden=false;render();status('已登录')}catch(e){status(e.message)}}
+let loggingIn=false
+$('toggle-password').onclick=()=>{
+ const field=$('password'),show=field.type==='password'
+ field.type=show?'text':'password'
+ $('toggle-password').textContent=show?'隐藏':'显示'
+ $('toggle-password').setAttribute('aria-label',show?'隐藏密码':'显示密码')
+ $('toggle-password').setAttribute('aria-pressed',String(show))
+}
+$('login-form').onsubmit=async event=>{
+ event.preventDefault()
+ if(loggingIn||!$('password').value)return
+ loggingIn=true
+ $('connect').disabled=true
+ $('connect').textContent='正在登录…'
+ $('login-error').textContent=''
+ try{
+  password=$('password').value
+  const r=await request()
+  rows=r.sources;defaults=r.defaults
+  $('password').value=''
+  $('login').hidden=true
+  document.body.classList.remove('login-mode')
+  $('manager').hidden=false
+  render()
+  status('已登录')
+ }catch(e){
+  password=''
+  $('login-error').textContent=e.message||'登录失败，请重试'
+  $('password').focus()
+ }finally{
+  loggingIn=false
+  $('connect').disabled=false
+  $('connect').textContent='登录管理中心'
+ }
+}
+$('password').oninput=()=>{$('login-error').textContent=''}
+
 $('add').onclick=()=>{rows.push({name:'',url:'',enabled:true});render()}
 $('save').onclick=async()=>{try{rows=(await request('PUT',{sources:rows})).sources;render();status('已保存，客户端刷新订阅后生效')}catch(e){status(e.message)}}
 $('all').onclick=()=>{rows.forEach(s=>s.enabled=true);render()}
