@@ -26,3 +26,5 @@ body.login-mode{min-height:100vh;min-height:100dvh;background:radial-gradient(el
 .login-footer{display:flex;align-items:center;justify-content:center;gap:7px;border-top:1px solid #2b394b;margin-top:28px;padding-top:20px;font-size:10px;letter-spacing:1.5px;color:#8394a9}
 .login-dot{width:6px;height:6px;border-radius:50%;background:#6eacfa}
 @media(max-width:480px){#login{padding:26px}.login-mode main{padding:16px}}
+
+.danmaku-input{flex:1;min-width:200px}#danmaku-status{font-size:13px;color:#9bd3ff}select{font:inherit;color:inherit;border:1px solid #405066;border-radius:6px;padding:9px;background:#111923}

@@ -29,7 +29,7 @@
     "smoke": "node scripts/smoke.mjs",
     "shots": "node scripts/screenshots.mjs",
     "icons": "node scripts/gen-icons.mjs",
-    "check": "node --check src/index.js && node --check public/app.js",
+    "check": "node --check src/index.js && node --check public/app.js && node --check scripts/source-admin.mjs && node --check scripts/dev-server.mjs && node --check public/admin.js",
     "start": "node scripts/dev-server.mjs"
   },
   "devDependencies": {
