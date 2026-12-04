@@ -33,8 +33,7 @@ function detectTv() {
 }
 
 function initTv() {
-  if (!tvMode) return false
-  document.documentElement.classList.add('tv')
+  if (tvMode) document.documentElement.classList.add('tv')
 
   // 壳的物理返回键（Android）走这里：网页还能退一层就返回 true，壳据此不退出应用
   window.__tvhubBack = () => {
@@ -48,6 +47,7 @@ function initTv() {
     return true
   }
 
+  if (!tvMode) return false
   document.addEventListener('keydown', onKeyDown, true)
   document.addEventListener('focusin', event => {
     const target = event.target
