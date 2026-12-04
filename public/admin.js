@@ -29,26 +29,64 @@ $('save').onclick=async()=>{try{rows=(await request('PUT',{sources:rows})).sourc
 $('all').onclick=()=>{rows.forEach(s=>s.enabled=true);render()}
 $('none').onclick=()=>{rows.forEach(s=>s.enabled=false);render()}
 $('reset').onclick=()=>{if(confirm('恢复默认片源？保存后生效。')){rows=structuredClone(defaults);render()}}
-function subscriptionUrl(){
- const raw=$('subhost').value.trim(),pwd=$('subpass').value
- if(!raw||!pwd)throw Error('请填写 Host 和订阅密码')
+const HOSTS_KEY='tvhub-sub-hosts'
+let hosts=[{name:'内网',host:''},{name:'外网',host:''}]
+try{
+ const saved=localStorage.getItem(HOSTS_KEY)
+ if(saved!==null){
+  const parsed=JSON.parse(saved)
+  if(Array.isArray(parsed)&&parsed.length&&parsed.every(s=>s&&typeof s.name==='string'&&typeof s.host==='string'))hosts=parsed
+ }else{
+  const old=localStorage.getItem('tvhub-sub-host')
+  if(old)hosts[0].host=old
+ }
+}catch{}
+function saveHosts(){
+ try{localStorage.setItem(HOSTS_KEY,JSON.stringify(hosts))}
+ catch{$('substatus').textContent='浏览器无法保存 Host，刷新后可能丢失'}
+}
+function subscriptionUrl(raw,pwd){
+ raw=raw.trim()
+ if(!raw||!pwd)throw Error('请填写 Host 和统一订阅密码')
  const u=new URL(/^https?:\/\//i.test(raw)?raw:'http://'+raw)
  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw Error('Host 仅填写协议、域名或 IP 及端口')
  u.pathname='/api/tvbox/config';u.searchParams.set('pwd',pwd)
  return u.href
 }
-function preview(){try{$('suburl').value=subscriptionUrl();$('substatus').textContent=''}catch(e){$('suburl').value='';$('substatus').textContent=e.message}}
-try{$('subhost').value=localStorage.getItem('tvhub-sub-host')||''}catch{}
-$('subhost').oninput=()=>{try{localStorage.setItem('tvhub-sub-host',$('subhost').value)}catch{}preview()}
-$('subpass').oninput=preview
-$('copy').onclick=async()=>{
- try{
-  const value=subscriptionUrl();$('suburl').value=value
-  try{if(!navigator.clipboard)throw Error();await navigator.clipboard.writeText(value)}
-  catch{$('suburl').focus();$('suburl').select();if(!document.execCommand('copy')){$('substatus').textContent='浏览器禁止自动复制，请手动复制已选中的地址';return}}
-  $('substatus').textContent='已复制订阅地址'
- }catch(e){$('substatus').textContent=e.message}
+function renderHosts(){
+ $('subhosts').replaceChildren()
+ hosts.forEach((s,i)=>{
+  const row=document.createElement('div');row.className='subscription-row'
+  const bar=document.createElement('div');bar.className='bar'
+  const name=document.createElement('input');name.type='text';name.className='host-name';name.value=s.name;name.placeholder='备注';name.setAttribute('aria-label','Host 备注')
+  const host=document.createElement('input');host.type='text';host.className='host-input';host.value=s.host;host.placeholder='http://IP:端口 或 https://域名';host.setAttribute('aria-label','Host 地址')
+  const remove=document.createElement('button');remove.textContent='删除';remove.disabled=hosts.length===1
+  const output=document.createElement('input');output.type='text';output.className='host-output';output.readOnly=true;output.placeholder='完整订阅地址';output.setAttribute('aria-label','完整订阅地址')
+  const copy=document.createElement('button');copy.textContent='复制';copy.className='primary'
+  const hint=document.createElement('p');hint.className='host-hint';hint.setAttribute('role','status')
+  function preview(){
+   try{output.value=subscriptionUrl(s.host,$('subpass').value);copy.disabled=false;hint.textContent=''}
+   catch(e){output.value='';copy.disabled=true;hint.textContent=s.host&&$('subpass').value?e.message:''}
+  }
+  name.oninput=()=>{s.name=name.value;saveHosts()}
+  host.oninput=()=>{s.host=host.value;saveHosts();preview()}
+  remove.onclick=()=>{hosts.splice(i,1);saveHosts();renderHosts()}
+  copy.onclick=async()=>{
+   try{
+    const value=subscriptionUrl(s.host,$('subpass').value)
+    try{if(!navigator.clipboard)throw Error();await navigator.clipboard.writeText(value)}
+    catch{output.focus();output.select();if(!document.execCommand('copy')){hint.textContent='浏览器禁止自动复制，请手动复制已选中的地址';return}}
+    hint.textContent='已复制订阅地址'
+   }catch(e){hint.textContent=e.message}
+  }
+  bar.append(name,host,remove)
+  const address=document.createElement('div');address.className='bar';address.append(output,copy)
+  row.append(bar,address,hint);$('subhosts').append(row);preview()
+ })
 }
+$('addhost').onclick=()=>{hosts.push({name:'',host:''});saveHosts();renderHosts()}
+$('subpass').oninput=renderHosts
+renderHosts()
 function latencyText(url){const r=latency.get(url);return !r?'未测试':r.pending?'测速中…':r.ok?r.ms+' ms':r.error+(r.ms!==undefined?' · '+r.ms+' ms':'')}
 async function testSource(url){
  if(!url||latency.get(url)?.pending)return

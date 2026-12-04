@@ -3,6 +3,6 @@
 <body><main><h1>TvHub <small>管理中心</small></h1>
 <section id="login"><input id="password" type="password" placeholder="管理密码"><button id="connect">登录</button></section>
 <div id="manager" hidden>
-<section><h2>订阅地址管理</h2><div class="bar"><label for="subhost">Host</label><input id="subhost" type="text" placeholder="http://192.168.9.3:8787"><label for="subpass">订阅密码</label><input id="subpass" type="password" placeholder="TVBOX_PASSWORD"></div><div class="bar"><input id="suburl" type="text" readonly placeholder="完整订阅地址"><button id="copy" class="primary">一键复制</button></div><p id="substatus" role="status"></p></section>
+<section><h2>订阅地址管理</h2><div class="bar"><label for="subpass">统一订阅密码</label><input id="subpass" type="password" placeholder="TVBOX_PASSWORD" autocomplete="off"><button id="addhost">新增 Host</button></div><div id="subhosts"></div><p id="substatus" role="status"></p></section>
 <section><h2>片源管理</h2><div class="bar"><button id="add">新增</button><button id="import">导入 JSON</button><button id="export">备份</button><button id="reset">恢复默认</button><button id="all">全部启用</button><button id="none">全部停用</button><button id="testall">全部测速</button><button id="save" class="primary">保存配置</button><input id="file" type="file" accept=".json" hidden></div><p id="count"></p><p class="hint">延迟为服务端 DNS、连接及 HTTP 响应头耗时，不代表视频播放速度。</p><div id="rows"></div></section>
 </div><p id="status" role="status"></p></main></body></html>
